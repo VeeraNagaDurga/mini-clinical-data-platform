@@ -71,6 +71,18 @@ def clean(con):
     reject(con, "observations", "HbA1c not numeric, wrong unit or impossible",
            "CODE = '4548-4' AND (UNITS IS DISTINCT FROM '%' OR TRY_CAST(VALUE AS DOUBLE) IS NULL "
            "OR NOT TRY_CAST(VALUE AS DOUBLE) BETWEEN 2 AND 25)")
+        # Unit fixes found by inspecting the real data. Each one is logged.
+    fixes = [
+        ("enzyme [iU]/L relabelled U/L",
+         "CODE IN ('1742-6','1920-8','6768-6') AND UNITS = '[iU]/L'", "UNITS = 'U/L'"),
+        ("globulin mislabelled g/L relabelled g/dL",
+         "CODE = '10834-0' AND UNITS = 'g/L' AND TRY_CAST(VALUE AS DOUBLE) < 10", "UNITS = 'g/dL'"),
+        ("eGFR without body-size adjustment kept as a separate test",
+         "CODE = '33914-3' AND UNITS = 'mL/min'", "CODE = '33914-3:unadjusted'"),
+    ]
+    for rule, where, change in fixes:
+        log(con, "observations", rule, "changed", where)
+        con.execute(f"UPDATE observations SET {change} WHERE {where}")
     # One unit per lab: keep the most common one, quarantine the rest.
     con.execute("CREATE TEMP TABLE main_unit AS SELECT CODE, mode(UNITS) AS unit FROM observations GROUP BY CODE")
     reject(con, "observations", "minority unit for this lab",
