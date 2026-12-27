@@ -30,6 +30,11 @@ def run(folder, out="output"):
     # Counts under 10 are never shown.
     print("Research answer:", first if first >= 10 else "suppressed (under 10)")
     return first
+    for table, cols in pipeline.COLUMNS.items():
+        for col in cols:
+            blanks = con.execute(f"SELECT count(*) FROM {table} WHERE {col} IS NULL").fetchone()[0]
+            if blanks:
+                print(f"   blank values kept in {table}.{col}: {blanks}")
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
