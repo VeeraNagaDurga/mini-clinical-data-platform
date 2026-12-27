@@ -4,12 +4,13 @@ from pathlib import Path
 import duckdb
 import crosscheck
 import pipeline
+import privacy
 
 def run(folder, out="output"):
     Path(out).mkdir(exist_ok=True)
-    db = Path(out) / "clean.duckdb"
-    db.unlink(missing_ok=True)
-    con = duckdb.connect(str(db))
+    # The cleaned data still has real IDs, so it stays in memory and is never saved.
+    (Path(out) / "clean.duckdb").unlink(missing_ok=True)
+    con = duckdb.connect()
     read = pipeline.load(con, folder)
     pipeline.clean(con)
     for table, total in read.items():
@@ -21,9 +22,11 @@ def run(folder, out="output"):
         print("  ", *row)
     con.execute(f"COPY audit TO '{Path(out) / 'audit.csv'}' (HEADER)")
     first, second = pipeline.research_answer(con), crosscheck.answer(folder)
+    shifted = privacy.build(con, Path(out) / "research.duckdb", privacy.load_key())
     con.close()
-    if first != second:
-        raise SystemExit("FAILED: the two calculations disagree")
+    if not first == second == shifted:
+        raise SystemExit("FAILED: the calculations disagree")
+    print("Privacy check: answer unchanged after new IDs and date shifting")
     # Counts under 10 are never shown.
     print("Research answer:", first if first >= 10 else "suppressed (under 10)")
     return first
