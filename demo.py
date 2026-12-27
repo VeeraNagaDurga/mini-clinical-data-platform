@@ -43,9 +43,9 @@ def attacks(folder):
                              "4444": range(41), "5555": [1]})
     print("Single-patient query:", ask(s, "5555"))
     print("Subtraction attack:", ask(s, "1111"), "then", ask(s, "2222"))
-    # Honest limit: three groups, each pair differs by 10+, but together they isolate one.
-    b, c = ask(s, "3333"), ask(s, "4444")
-    print("Three-query attack GETS THROUGH:", c, "-", ask(s, "1111"), "-", b, "= 1 patient")
+    # Each query is large enough alone, but together they would isolate one patient.
+    ask(s, "3333")
+    print("Three-query attack (would isolate 1 patient):", ask(s, "4444"))
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:

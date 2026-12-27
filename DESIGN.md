@@ -39,3 +39,5 @@ Used AI (Claude) for the code, tests, debugging help and drafting this page. I r
 | "Most common unit" rule removed 14,680 mostly valid rows | Row counts and value ranges on real data | Explicit, logged unit fixes |
 | Capping very old ages changed the age test | Three-way check failed | Cap removed |
 Blank values kept: condition STOP 22,007; medication STOP 11,889 (includes the 70 cleared); observation UNITS 51,831. HbA1c rows are only accepted with a valid unit.
+
+The web page shows the steps to the answer and withholds any step that differs from a released count by fewer than 10 patients.

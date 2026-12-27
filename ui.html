@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clinical counts</title>
+<style>
+  body{margin:0;background:#f3f6f5;color:#102a33;font:16px/1.5 system-ui,sans-serif}
+  main{max-width:620px;margin:0 auto;padding:40px 20px}
+  h1{font:600 2rem/1.2 Georgia,serif;margin:0 0 8px}
+  fieldset{border:0;border-top:2px solid #102a33;margin:28px 0 0;padding:12px 0 0;display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+  legend{font-weight:600;padding-right:8px}
+  label{display:flex;flex-direction:column;font-size:.85rem;flex:1;min-width:130px}
+  input,button{font:inherit;padding:8px 10px;border:1px solid #102a33;border-radius:2px}
+  button{background:#0f6b66;color:#fff;cursor:pointer}
+  :focus-visible{outline:3px solid #d99a00}
+  #result{position:sticky;bottom:0;background:#fff;border:1px solid #102a33;padding:16px 20px;margin-top:32px}
+  #number{font:700 3.5rem/1.1 Georgia,serif}
+  #number.hidden{background:#102a33;color:#102a33;display:inline-block;width:5ch;user-select:none}
+</style>
+<main>
+  <h1>Clinical counts</h1>
+  <p>Ask how many synthetic patients match. You get a count only, and small or revealing counts are blacked out.</p>
+
+  <fieldset><legend>Research question</legend>
+    <p style="margin:0">Adults on metformin, with type 2 diabetes, with a later HbA1c above 5.7%.</p>
+    <button data-path="/count/research-question">Count patients</button>
+  </fieldset>
+  <fieldset><legend>By diagnosis</legend>
+    <label>SNOMED code<input name="code" value="44054006"></label>
+    <button data-path="/count/diagnosis">Count patients</button>
+  </fieldset>
+  <fieldset><legend>By drug</legend>
+    <label>Generic name<input name="name" value="metformin"></label>
+    <button data-path="/count/drug">Count patients</button>
+  </fieldset>
+  <fieldset><legend>By lab value</legend>
+    <label>LOINC code<input name="code" value="4548-4"></label>
+    <label>Value above<input name="above" type="number" step="any" value="5.7"></label>
+    <button data-path="/count/lab">Count patients</button>
+  </fieldset>
+
+  <div id="result" role="status">
+    <div id="number">–</div>
+    <div id="message">Choose a query above.</div>
+  </div>
+</main>
+<script>
+const number = document.getElementById("number"), message = document.getElementById("message");
+function show(value, text, hidden) {
+  number.textContent = value;
+  number.className = hidden ? "hidden" : "";
+  message.textContent = text;
+}
+document.querySelectorAll("button").forEach(button => button.onclick = async () => {
+  const params = new URLSearchParams();
+  button.parentElement.querySelectorAll("input").forEach(i => params.set(i.name, i.value.trim()));
+  show("…", "Counting", false);
+  try {
+    const reply = await fetch(button.dataset.path + "?" + params);
+    const body = await reply.json();
+    if (reply.ok) show(body.patients.toLocaleString(), "patients match", false);
+    else if (reply.status === 403) show("000", "No count shown: " + body.detail + ".", true);
+    else show("–", "Fill in every box with a valid value.", false);
+  } catch {
+    show("–", "The server did not respond. Check the terminal, then try again.", false);
+  }
+});
+</script>
+</html>

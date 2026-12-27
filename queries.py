@@ -1,6 +1,7 @@
 """Count-only queries over the research database, with small-count and differencing guards."""
 import math
 import re
+import threading
 import duckdb
 
 MIN_COUNT = 10
@@ -25,8 +26,10 @@ def check(pattern, text):
 class CountService:
     def __init__(self, db_path):
         self.con = duckdb.connect(str(db_path), read_only=True)
-        self.total = self.con.execute("SELECT count(*) FROM patients").fetchone()[0]
-        self.answered = []  # patient sets already released (cleared on restart)
+        patients = frozenset(r[0] for r in self.con.execute("SELECT pid FROM patients").fetchall())
+        self.total = len(patients)
+        self.partitions = [patients]
+        self.lock = threading.Lock()
 
     def release(self, sql, params=()):
         # cursor() gives each request its own connection, which is safe with threads.
@@ -36,11 +39,18 @@ class CountService:
         refusal = Refused("refused to protect patient privacy")
         if n < MIN_COUNT or 0 < self.total - n < MIN_COUNT:
             raise refusal
-        for old in self.answered:
-            added, lost = len(found - old), len(old - found)
-            if 0 < added + lost < MIN_COUNT:
-                raise refusal
-        self.answered.append(found)
+        with self.lock:
+            refined = []
+            for group in self.partitions:
+                included, excluded = group & found, group - found
+                if ((included and len(included) < MIN_COUNT)
+                        or (excluded and len(excluded) < MIN_COUNT)):
+                    raise refusal
+                if included:
+                    refined.append(included)
+                if excluded:
+                    refined.append(excluded)
+            self.partitions = refined
         return n
 
     def diagnosis(self, code):
