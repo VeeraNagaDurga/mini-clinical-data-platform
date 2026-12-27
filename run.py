@@ -18,6 +18,11 @@ def run(folder, out="output"):
         removed = con.execute("SELECT count(*) FROM audit WHERE file=? AND action='removed'", [table]).fetchone()[0]
         assert total == kept + removed, f"{table}: rows do not add up"
         print(f"{table}: read {total}, kept {kept}, removed {removed}")
+    for table, cols in pipeline.COLUMNS.items():
+        for col in cols:
+            blanks = con.execute(f"SELECT count(*) FROM {table} WHERE {col} IS NULL").fetchone()[0]
+            if blanks:
+                print(f"   blank values kept in {table}.{col}: {blanks}")
     for row in con.execute("SELECT file, rule, action, count(*) FROM audit GROUP BY ALL ORDER BY ALL").fetchall():
         print("  ", *row)
     con.execute(f"COPY audit TO '{Path(out) / 'audit.csv'}' (HEADER)")
@@ -25,16 +30,11 @@ def run(folder, out="output"):
     shifted = privacy.build(con, Path(out) / "research.duckdb", privacy.load_key())
     con.close()
     if not first == second == shifted:
-        raise SystemExit("FAILED: the calculations disagree")
+        raise SystemExit(f"FAILED: the calculations disagree: sql={first}, python={second}, private={shifted}")
     print("Privacy check: answer unchanged after new IDs and date shifting")
     # Counts under 10 are never shown.
     print("Research answer:", first if first >= 10 else "suppressed (under 10)")
     return first
-    for table, cols in pipeline.COLUMNS.items():
-        for col in cols:
-            blanks = con.execute(f"SELECT count(*) FROM {table} WHERE {col} IS NULL").fetchone()[0]
-            if blanks:
-                print(f"   blank values kept in {table}.{col}: {blanks}")
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
