@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy &amp; Safety · Mini Clinical Data Platform</title>
+  <link rel="stylesheet" href="/assets/ui.css">
+</head>
+<body>
+  <header id="site-nav"></header>
+
+  <section class="hero hero-compact">
+    <div class="wrap">
+      <div class="eyebrow">De-Identification &amp; Governance</div>
+      <h1>Privacy, Safety &amp; Design Limits</h1>
+      <p>
+        Every output is restricted to aggregate counts over a de-identified database.
+        Names, addresses, ID numbers, birth dates, and free-text values never leave the pipeline.
+      </p>
+    </div>
+  </section>
+
+  <main class="wrap stack">
+    <section class="card">
+      <h2>Defense layers built into the platform</h2>
+      <p class="card-lead">Implemented across <code>privacy.py</code>, <code>queries.py</code>, and <code>api.py</code>.</p>
+      <div class="grid-3">
+        <div class="layer-card">
+          <h3>Keyed HMAC IDs <span class="badge badge-ok">Active</span></h3>
+          <p>
+            Patient IDs become stable pseudonyms (<code>P</code> + 16 hex chars of HMAC-SHA256) derived
+            from <code>CLINICAL_KEY</code> or a git-ignored <code>secret.key</code>.
+          </p>
+        </div>
+        <div class="layer-card">
+          <h3>Date Shifting <span class="badge badge-ok">Active</span></h3>
+          <p>
+            Every patient gets one keyed offset of 1–365 days forward or backward applied consistently
+            across all four tables, preserving the research answer and leap-year age checks.
+          </p>
+        </div>
+        <div class="layer-card">
+          <h3>Column Minimization <span class="badge badge-ok">Active</span></h3>
+          <p>
+            Only shifted <code>adult_on</code> (18th birthday), codes, shifted dates, generic drug names,
+            and numeric lab values are written to <code>research.duckdb</code>.
+          </p>
+        </div>
+        <div class="layer-card">
+          <h3>Small-Count Floor <span class="badge badge-ok">k &ge; 10</span></h3>
+          <p>
+            Any query matching fewer than 10 patients—or leaving fewer than 10 patients excluded
+            (<code>total - n &lt; 10</code>)—is refused with a generic <code>403</code> message.
+          </p>
+        </div>
+        <div class="layer-card">
+          <h3>Differencing Guard <span class="badge badge-ok">Active</span></h3>
+          <p>
+            <code>CountService</code> tracks cohort partitions across released queries and blocks new
+            queries that would split any existing group into fewer than 10 patients.
+          </p>
+        </div>
+        <div class="layer-card">
+          <h3>No Raw SQL <span class="badge badge-ok">Active</span></h3>
+          <p>
+            Strict regex checks validate diagnosis codes, drug names, and LOINC codes, while lab
+            thresholds require finite floats. All SQL uses parameterized placeholders.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h2>Live privacy refusal check</h2>
+        <p class="card-lead">
+          Trigger a safe test call against the live API to verify that tiny or non-existent cohorts
+          return HTTP <code>403</code> without revealing a count.
+        </p>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px;">
+          <button id="test-small" type="button" class="btn btn-danger-outline">
+            Test diagnosis 999999999 (0 matches)
+          </button>
+          <button id="test-invalid" type="button" class="btn btn-secondary">
+            Test SQL-like input
+          </button>
+        </div>
+        <div id="priv-result" class="result-box" style="min-height: 112px;">
+          <span id="priv-badge" class="badge badge-neutral">Not run</span>
+          <div id="priv-msg" class="result-msg">Click a button above to probe the live FastAPI guard.</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Known limits &amp; next steps</h2>
+        <p class="card-lead">Transparent trade-offs documented in <code>DESIGN.md</code>.</p>
+        <ul class="limit-list">
+          <li><strong>Query history resets on restart:</strong> partitions live in memory; production needs a persistent per-user audit log.</li>
+          <li><strong>No login yet:</strong> authentication and role-based access control are outside this single-user demo.</li>
+          <li><strong>Further multi-query defense:</strong> add an approved query allow-list, rate limits, and calibrated differential privacy noise.</li>
+          <li><strong>Rare combinations &amp; very old ages:</strong> removing the age cap kept the 18+ age check exact; rare slices may remain theoretically linkable.</li>
+          <li><strong>Dataset-specific rules:</strong> explicit unit fixes target Coherent Data Set quirks; generic drug extraction uses a text-cleaning heuristic.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>AI log — mistakes caught &amp; fixed</h2>
+      <p class="card-lead">From <code>DESIGN.md</code>: how automated checks and real data caught bugs during development.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>What went wrong</th>
+              <th>How it was caught</th>
+              <th>Fix applied</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>CAST</code> crashed on an impossible date even after filtering</td>
+              <td>Unit test</td>
+              <td>Switched to <code>TRY_CAST</code></td>
+            </tr>
+            <tr>
+              <td>Blind “most common unit” rule dropped 14,680 mostly valid rows</td>
+              <td>Row counts &amp; value ranges on real CSVs</td>
+              <td>Explicit, logged unit fixes for enzymes, globulin, and unadjusted eGFR</td>
+            </tr>
+            <tr>
+              <td>Capping very old ages altered the 18+ age check boundary</td>
+              <td>3-way answer cross-check failed</td>
+              <td>Age cap removed; stored shifted <code>adult_on</code> instead</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer id="site-footer"></footer>
+
+  <script src="/assets/ui.js"></script>
+  <script>
+    const { renderChrome, fetchJson, byId } = ClinicalUI;
+    renderChrome("privacy");
+
+    async function probe(url) {
+      const box = byId("priv-result");
+      const badge = byId("priv-badge");
+      const msg = byId("priv-msg");
+      box.className = "result-box";
+      badge.className = "badge badge-neutral";
+      badge.textContent = "Testing…";
+      msg.textContent = `Sending GET ${url}`;
+      try {
+        const { status, body } = await fetchJson(url);
+        if (status === 403) {
+          box.className = "result-box state-ok";
+          badge.className = "badge badge-ok";
+          badge.textContent = "Blocked (403)";
+          msg.textContent = `Guard worked — server responded: "${body?.detail || "refused"}".`;
+        } else {
+          box.className = "result-box state-refused";
+          badge.className = "badge badge-danger";
+          badge.textContent = `Unexpected (${status})`;
+          msg.textContent = `Expected 403, received HTTP ${status}.`;
+        }
+      } catch {
+        box.className = "result-box state-refused";
+        badge.className = "badge badge-danger";
+        badge.textContent = "Offline";
+        msg.textContent = "Could not reach the API server.";
+      }
+    }
+
+    byId("test-small").addEventListener("click", () => probe("/count/diagnosis?code=999999999"));
+    byId("test-invalid").addEventListener("click", () =>
+      probe("/count/diagnosis?code=" + encodeURIComponent("44054006 OR 1=1"))
+    );
+  </script>
+</body>
+</html>

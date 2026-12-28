@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Data Quality · Mini Clinical Data Platform</title>
+  <link rel="stylesheet" href="/assets/ui.css">
+</head>
+<body>
+  <header id="site-nav"></header>
+
+  <section class="hero hero-compact">
+    <div class="wrap">
+      <div class="eyebrow">Ingestion &amp; Normalization</div>
+      <h1>Data Quality &amp; Audit Log</h1>
+      <p>
+        No row is dropped silently. Every removal and unit or date correction is recorded
+        with its exact reason in <code>output/audit.csv</code> and summarized here as counts only.
+      </p>
+    </div>
+  </section>
+
+  <main class="wrap stack">
+    <section class="grid-4" aria-label="Ingestion totals">
+      <div class="kpi">
+        <div class="kpi-label">Total Read</div>
+        <div id="dq-read" class="kpi-value">–</div>
+        <div class="kpi-note">Raw CSV rows loaded</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Total Kept</div>
+        <div id="dq-kept" class="kpi-value">–</div>
+        <div id="dq-kept-pct" class="kpi-note">–</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Removed</div>
+        <div id="dq-removed" class="kpi-value">–</div>
+        <div class="kpi-note">Quarantined with reason</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Changed / Fixed</div>
+        <div id="dq-changed" class="kpi-value">–</div>
+        <div class="kpi-note">Logged normalizations</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Pipeline flow</h2>
+      <p class="card-lead">The cleaned dataset with real IDs stays only in memory and is never written to disk.</p>
+      <div class="flow">
+        <div class="flow-step">
+          <div class="flow-num">01</div>
+          <strong>Load 4 CSVs</strong>
+          <span>Patients, conditions, medications, observations read as raw strings.</span>
+        </div>
+        <div class="flow-step">
+          <div class="flow-num">02</div>
+          <strong>Clean &amp; Audit</strong>
+          <span>Deduplicate exact rows, parse calendar dates, fix units, extract generic drug names.</span>
+        </div>
+        <div class="flow-step">
+          <div class="flow-num">03</div>
+          <strong>3-Way Check</strong>
+          <span>SQL, plain Python, and the shifted DB must produce the exact same answer.</span>
+        </div>
+        <div class="flow-step">
+          <div class="flow-num">04</div>
+          <strong>De-Identify</strong>
+          <span>HMAC-SHA256 pseudonyms, ±1–365 day date shifts, strip names &amp; birth dates.</span>
+        </div>
+        <div class="flow-step">
+          <div class="flow-num">05</div>
+          <strong>Count-Only API</strong>
+          <span>Serve aggregate counts via FastAPI with small-count and differencing guards.</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h2>Rows per file</h2>
+        <p class="card-lead">Kept vs removed counts loaded from <code>GET /quality</code>.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>File</th>
+                <th class="n">Read</th>
+                <th class="n">Kept</th>
+                <th class="n">Removed</th>
+                <th class="n">Kept %</th>
+              </tr>
+            </thead>
+            <tbody id="files-body">
+              <tr><td colspan="5" class="empty">Loading file counts…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Volume breakdown</h2>
+        <p class="card-lead">Relative row share across the four source tables.</p>
+        <div id="file-bars" class="file-bars">
+          <div class="empty">Loading chart…</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="toolbar">
+        <div>
+          <h2>Cleaning &amp; normalization rules</h2>
+          <p class="card-lead" style="margin-bottom: 0;">Filter by action type to inspect removals versus in-place fixes.</p>
+        </div>
+        <div class="filter-group" role="group" aria-label="Filter rules">
+          <button type="button" class="chip active" data-filter="all">All rules</button>
+          <button type="button" class="chip" data-filter="removed">Removed</button>
+          <button type="button" class="chip" data-filter="changed">Changed</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Table</th>
+              <th>Rule / Reason</th>
+              <th>Action</th>
+              <th class="n">Rows</th>
+            </tr>
+          </thead>
+          <tbody id="rules-body">
+            <tr><td colspan="4" class="empty">Loading audit rules…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card card-flat">
+      <h2>Blank values intentionally kept</h2>
+      <p class="card-lead" style="margin-bottom: 0;">
+        Reported in <code>DESIGN.md</code> from the provided dataset:
+        condition <code>STOP</code>: <strong>22,007</strong> (ongoing/unknown) ·
+        medication <code>STOP</code>: <strong>11,889</strong> (includes the 70 cleared invalid dates) ·
+        observation <code>UNITS</code>: <strong>51,831</strong> (non-HbA1c rows; HbA1c requires a valid <code>%</code> unit).
+      </p>
+    </section>
+  </main>
+
+  <footer id="site-footer"></footer>
+
+  <script src="/assets/ui.js"></script>
+  <script>
+    const { renderChrome, el, fmt, fetchJson, byId } = ClinicalUI;
+    renderChrome("quality");
+
+    let allRules = [];
+    let currentFilter = "all";
+
+    function renderRules() {
+      const filtered = currentFilter === "all"
+        ? allRules
+        : allRules.filter((r) => r.action === currentFilter);
+
+      const tbody = byId("rules-body");
+      if (filtered.length === 0) {
+        tbody.replaceChildren(
+          el("tr", {}, el("td", { colspan: "4", class: "empty" }, "No rules match this filter."))
+        );
+        return;
+      }
+      tbody.replaceChildren(
+        ...filtered.map((r) =>
+          el(
+            "tr",
+            {},
+            el("td", {}, el("code", {}, r.file)),
+            el("td", {}, r.rule),
+            el(
+              "td",
+              {},
+              el(
+                "span",
+                { class: `badge ${r.action === "removed" ? "badge-danger" : "badge-amber"}` },
+                r.action
+              )
+            ),
+            el("td", { class: "n" }, fmt(r.rows))
+          )
+        )
+      );
+    }
+
+    document.querySelectorAll("[data-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        currentFilter = btn.dataset.filter;
+        document.querySelectorAll("[data-filter]").forEach((b) => b.classList.toggle("active", b === btn));
+        renderRules();
+      });
+    });
+
+    async function loadQuality() {
+      const { ok, body } = await fetchJson("/quality");
+      if (!ok || !body) {
+        byId("files-body").replaceChildren(
+          el("tr", {}, el("td", { colspan: "5", class: "empty" }, "Run the pipeline first to generate quality.json."))
+        );
+        return;
+      }
+
+      const totalRead = body.files.reduce((s, f) => s + f.read, 0);
+      const totalKept = body.files.reduce((s, f) => s + f.kept, 0);
+      const totalRemoved = body.files.reduce((s, f) => s + f.removed, 0);
+      const totalChanged = body.rules
+        .filter((r) => r.action === "changed")
+        .reduce((s, r) => s + r.rows, 0);
+
+      byId("dq-read").textContent = fmt(totalRead);
+      byId("dq-kept").textContent = fmt(totalKept);
+      byId("dq-kept-pct").textContent = `${((100 * totalKept) / Math.max(1, totalRead)).toFixed(2)}% retained`;
+      byId("dq-removed").textContent = fmt(totalRemoved);
+      byId("dq-changed").textContent = fmt(totalChanged);
+
+      byId("files-body").replaceChildren(
+        ...body.files.map((f) =>
+          el(
+            "tr",
+            {},
+            el("td", {}, el("code", {}, f.file)),
+            el("td", { class: "n" }, fmt(f.read)),
+            el("td", { class: "n" }, fmt(f.kept)),
+            el("td", { class: "n" }, fmt(f.removed)),
+            el("td", { class: "n" }, `${((100 * f.kept) / Math.max(1, f.read)).toFixed(2)}%`)
+          )
+        )
+      );
+
+      const maxRead = Math.max(1, ...body.files.map((f) => f.read));
+      byId("file-bars").replaceChildren(
+        ...body.files.map((f) => {
+          const fill = el("div", { class: "fill" });
+          fill.style.width = `${Math.max(2, (100 * f.read) / maxRead)}%`;
+          return el(
+            "div",
+            {},
+            el(
+              "div",
+              { class: "file-bar-head" },
+              el("strong", {}, f.file),
+              el("span", {}, `${fmt(f.read)} rows`)
+            ),
+            el("div", { class: "track" }, fill)
+          );
+        })
+      );
+
+      allRules = body.rules;
+      renderRules();
+    }
+
+    loadQuality();
+  </script>
+</body>
+</html>

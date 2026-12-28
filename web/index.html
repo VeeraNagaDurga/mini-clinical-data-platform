@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Overview · Mini Clinical Data Platform</title>
+  <link rel="stylesheet" href="/assets/ui.css">
+</head>
+<body>
+  <header id="site-nav"></header>
+
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <div class="eyebrow">Research Question</div>
+        <h1>How many adults on metformin still had high blood sugar?</h1>
+        <p>
+          Patients aged 18 or over at their first metformin prescription, with a type 2 diabetes
+          diagnosis (<code>44054006</code>), and at least one later HbA1c reading above <code>5.7%</code>.
+        </p>
+        <div class="pill-row">
+          <span class="pill">Synthetic patients</span>
+          <span class="pill">Counts only (k &ge; 10)</span>
+          <span class="pill">3-way verified</span>
+          <span class="pill">Date shifted &amp; HMAC IDs</span>
+        </div>
+      </div>
+      <div class="hero-stat" aria-live="polite">
+        <div id="hero-answer" class="hero-number">–</div>
+        <div class="hero-label">matching patients</div>
+      </div>
+    </div>
+  </section>
+
+  <main class="wrap stack">
+    <section class="grid-4" aria-label="Platform snapshot">
+      <div class="kpi">
+        <div class="kpi-label">Rows Ingested</div>
+        <div id="kpi-read" class="kpi-value">–</div>
+        <div class="kpi-note">Across 4 clinical CSVs</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Duplicates Removed</div>
+        <div id="kpi-removed" class="kpi-value">–</div>
+        <div class="kpi-note">Logged in audit.csv</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Rows Normalized</div>
+        <div id="kpi-changed" class="kpi-value">–</div>
+        <div class="kpi-note">Dates &amp; unit fixes</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Privacy Floor</div>
+        <div class="kpi-value">k &ge; 10</div>
+        <div class="kpi-note">Small slices refused</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>How we reach the answer</h2>
+      <p class="card-lead">
+        Each cohort step passes the same small-count and differencing privacy guards as public queries.
+        Striped steps are withheld if showing them could reveal fewer than 10 patients.
+      </p>
+      <ol id="trail" class="funnel">
+        <li class="empty">Loading cohort trail…</li>
+      </ol>
+    </section>
+
+    <section class="grid-3" aria-label="Explore sections">
+      <a class="link-card" href="/query">
+        <div>
+          <h3>Query Explorer</h3>
+          <p>Run approved count-only queries by diagnosis (SNOMED), drug name, or lab threshold (LOINC).</p>
+        </div>
+        <span class="link-cta">Open Query Explorer →</span>
+      </a>
+      <a class="link-card" href="/data-quality">
+        <div>
+          <h3>Data Quality</h3>
+          <p>Inspect row counts for all four files, exact duplicate removals, and unit normalization rules.</p>
+        </div>
+        <span class="link-cta">Inspect Data Quality →</span>
+      </a>
+      <a class="link-card" href="/privacy">
+        <div>
+          <h3>Privacy &amp; Safety</h3>
+          <p>Review HMAC pseudonyms, date shifting, differencing guards, limits, and the AI mistake log.</p>
+        </div>
+        <span class="link-cta">View Privacy &amp; Safety →</span>
+      </a>
+    </section>
+  </main>
+
+  <footer id="site-footer"></footer>
+
+  <script src="/assets/ui.js"></script>
+  <script>
+    const { renderChrome, el, fmt, fetchJson, byId } = ClinicalUI;
+    renderChrome("overview");
+
+    async function loadFunnel() {
+      const { ok, body } = await fetchJson("/count/funnel");
+      const trail = byId("trail");
+      if (!ok || !body || !Array.isArray(body.patients)) {
+        trail.replaceChildren(
+          el("li", { class: "empty" }, "Could not load cohort trail. Confirm the API server is running.")
+        );
+        return;
+      }
+      const steps = body.patients;
+      const top = Math.max(1, ...steps.map((s) => s.patients || 0));
+      const answer = steps[steps.length - 1].patients;
+      byId("hero-answer").textContent = answer === null ? "–" : fmt(answer);
+
+      trail.replaceChildren(
+        ...steps.map((s, idx) => {
+          const hidden = s.patients === null;
+          const pct = hidden ? 100 : (100 * s.patients) / top;
+          const fill = el("div", { class: "fill" });
+          fill.style.width = `${pct}%`;
+
+          return el(
+            "li",
+            { class: hidden ? "hidden" : "" },
+            el(
+              "div",
+              { class: "funnel-head" },
+              el(
+                "div",
+                { class: "funnel-title" },
+                el("span", { class: "step-num" }, String(idx + 1)),
+                el("span", {}, s.step)
+              ),
+              el("span", { class: "funnel-count" }, hidden ? "withheld" : fmt(s.patients))
+            ),
+            el("div", { class: "track" }, fill)
+          );
+        })
+      );
+    }
+
+    async function loadSnapshot() {
+      const { ok, body } = await fetchJson("/quality");
+      if (!ok || !body) return;
+      const totalRead = body.files.reduce((sum, f) => sum + f.read, 0);
+      const totalRemoved = body.files.reduce((sum, f) => sum + f.removed, 0);
+      const totalChanged = body.rules
+        .filter((r) => r.action === "changed")
+        .reduce((sum, r) => sum + r.rows, 0);
+
+      byId("kpi-read").textContent = fmt(totalRead);
+      byId("kpi-removed").textContent = fmt(totalRemoved);
+      byId("kpi-changed").textContent = fmt(totalChanged);
+    }
+
+    loadFunnel();
+    loadSnapshot();
+  </script>
+</body>
+</html>

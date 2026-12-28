@@ -17,9 +17,42 @@ def answer(method, *args):
     except Refused as reason:
         raise HTTPException(403, str(reason))
 
+WEB_DIR = Path(__file__).with_name("web")
+
 @app.get("/", include_in_schema=False)
 def home():
-    return FileResponse(Path(__file__).with_name("ui.html"))
+    return FileResponse(WEB_DIR / "index.html")
+
+@app.get("/query", include_in_schema=False)
+def query_page():
+    return FileResponse(WEB_DIR / "query.html")
+
+@app.get("/data-quality", include_in_schema=False)
+def data_quality_page():
+    return FileResponse(WEB_DIR / "quality.html")
+
+@app.get("/privacy", include_in_schema=False)
+def privacy_page():
+    return FileResponse(WEB_DIR / "privacy.html")
+
+@app.get("/assets/ui.css", include_in_schema=False)
+def ui_css():
+    return FileResponse(WEB_DIR / "ui.css", media_type="text/css")
+
+@app.get("/assets/ui.js", include_in_schema=False)
+def ui_js():
+    return FileResponse(WEB_DIR / "ui.js", media_type="application/javascript")
+
+@app.get("/quality")
+def quality():
+    path = Path("output/quality.json")
+    if not path.exists():
+        raise HTTPException(404, "run the pipeline first")
+    return FileResponse(path)
+
+@app.get("/count/funnel")
+def funnel():
+    return answer("funnel")
 
 @app.get("/count/diagnosis")
 def diagnosis(code: str):

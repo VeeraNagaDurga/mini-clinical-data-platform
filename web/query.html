@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Query Explorer · Mini Clinical Data Platform</title>
+  <link rel="stylesheet" href="/assets/ui.css">
+</head>
+<body>
+  <header id="site-nav"></header>
+
+  <section class="hero hero-compact">
+    <div class="wrap">
+      <div class="eyebrow">Count-Only API</div>
+      <h1>Query Explorer</h1>
+      <p>
+        Ask approved cohort questions without raw SQL or patient-level records.
+        Any count under 10—or any slice that isolates fewer than 10 patients via subtraction—is refused.
+      </p>
+    </div>
+  </section>
+
+  <main class="wrap stack">
+    <section class="grid-query">
+      <div class="card">
+        <h2>Build a count query</h2>
+        <p class="card-lead">Pick a query type, enter a valid code or name, or use a quick preset.</p>
+
+        <div class="tabs" role="tablist" aria-label="Query type">
+          <button class="tab-btn active" type="button" role="tab" data-tab="diagnosis">Diagnosis</button>
+          <button class="tab-btn" type="button" role="tab" data-tab="drug">Drug</button>
+          <button class="tab-btn" type="button" role="tab" data-tab="lab">Lab Result</button>
+          <button class="tab-btn" type="button" role="tab" data-tab="research">Research Q</button>
+        </div>
+
+        <form class="query-form active" data-form="diagnosis" data-path="/count/diagnosis">
+          <label class="field">
+            Diagnosis SNOMED code (4–18 digits)
+            <input name="code" type="text" value="44054006" required pattern="\d{4,18}" placeholder="e.g. 44054006">
+          </label>
+          <div class="presets">
+            <span class="presets-label">Presets:</span>
+            <button type="button" class="chip" data-fill-code="44054006">Type 2 diabetes (44054006)</button>
+            <button type="button" class="chip warn" data-fill-code="999999999">Test refusal (999999999)</button>
+          </div>
+          <button class="btn" type="submit">Run diagnosis count</button>
+        </form>
+
+        <form class="query-form" data-form="drug" data-path="/count/drug">
+          <label class="field">
+            Generic drug name (4–40 letters)
+            <input name="name" type="text" value="metformin" required pattern="[A-Za-z]{4,40}" placeholder="e.g. metformin">
+          </label>
+          <div class="presets">
+            <span class="presets-label">Presets:</span>
+            <button type="button" class="chip" data-fill-name="metformin">metformin</button>
+            <button type="button" class="chip" data-fill-name="insulin">insulin</button>
+            <button type="button" class="chip" data-fill-name="lisinopril">lisinopril</button>
+            <button type="button" class="chip warn" data-fill-name="zzzzdrug">Test refusal (unknown)</button>
+          </div>
+          <button class="btn" type="submit">Run drug count</button>
+        </form>
+
+        <form class="query-form" data-form="lab" data-path="/count/lab">
+          <div class="form-row">
+            <label class="field">
+              Lab LOINC code
+              <input name="code" type="text" value="4548-4" required placeholder="e.g. 4548-4">
+            </label>
+            <label class="field">
+              Value strictly above
+              <input name="above" type="number" step="any" value="5.7" required placeholder="e.g. 5.7">
+            </label>
+          </div>
+          <div class="presets">
+            <span class="presets-label">Presets:</span>
+            <button type="button" class="chip" data-fill-lab="4548-4,5.7">HbA1c &gt; 5.7%</button>
+            <button type="button" class="chip" data-fill-lab="4548-4,6.5">HbA1c &gt; 6.5%</button>
+            <button type="button" class="chip warn" data-fill-lab="4548-4,24">Test refusal (&gt; 24)</button>
+          </div>
+          <button class="btn" type="submit">Run lab count</button>
+        </form>
+
+        <form class="query-form" data-form="research" data-path="/count/research-question">
+          <p class="card-lead" style="margin-bottom: 4px;">
+            Runs the exact hackathon research question: patients aged 18+ at first metformin,
+            with type 2 diabetes (<code>44054006</code>), and a later HbA1c above <code>5.7%</code>.
+          </p>
+          <button class="btn" type="submit">Run research question</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Query result</h2>
+        <p class="card-lead">Responses contain only a single aggregate patient count.</p>
+        <div id="result-box" class="result-box" role="status" aria-live="polite">
+          <span id="result-badge" class="badge badge-neutral">Ready</span>
+          <div id="result-number" class="result-number">–</div>
+          <div id="result-msg" class="result-msg">Submit a query on the left to see the matching count.</div>
+          <div id="result-url" class="endpoint" hidden></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="toolbar">
+        <div>
+          <h2>Session query log</h2>
+          <p class="card-lead" style="margin-bottom: 0;">Recent calls sent from this browser tab.</p>
+        </div>
+        <button id="clear-log" type="button" class="btn btn-secondary">Clear display</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Endpoint</th>
+              <th>Status</th>
+              <th class="n">Patients</th>
+            </tr>
+          </thead>
+          <tbody id="log-body">
+            <tr><td colspan="4" class="empty">No queries run yet in this tab.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer id="site-footer"></footer>
+
+  <script src="/assets/ui.js"></script>
+  <script>
+    const { renderChrome, el, fmt, fetchJson, byId } = ClinicalUI;
+    renderChrome("query");
+
+    const historyRows = [];
+
+    // Tabs
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.tab;
+        document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        document.querySelectorAll(".query-form").forEach((f) => f.classList.toggle("active", f.dataset.form === key));
+      });
+    });
+
+    // Preset chips
+    document.querySelectorAll("[data-fill-code]").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        document.querySelector('[data-form="diagnosis"] [name="code"]').value = chip.dataset.fillCode;
+      });
+    });
+    document.querySelectorAll("[data-fill-name]").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        document.querySelector('[data-form="drug"] [name="name"]').value = chip.dataset.fillName;
+      });
+    });
+    document.querySelectorAll("[data-fill-lab]").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        const [code, above] = chip.dataset.fillLab.split(",");
+        document.querySelector('[data-form="lab"] [name="code"]').value = code;
+        document.querySelector('[data-form="lab"] [name="above"]').value = above;
+      });
+    });
+
+    function setResult({ state, badge, badgeClass, value, redacted, msg, url }) {
+      const box = byId("result-box");
+      box.className = "result-box" + (state ? ` state-${state}` : "");
+      const b = byId("result-badge");
+      b.className = `badge ${badgeClass}`;
+      b.textContent = badge;
+      const num = byId("result-number");
+      num.className = "result-number" + (redacted ? " redacted" : "");
+      num.textContent = value;
+      byId("result-msg").textContent = msg;
+      const urlEl = byId("result-url");
+      if (url) {
+        urlEl.textContent = `GET ${url}`;
+        urlEl.hidden = false;
+      } else {
+        urlEl.hidden = true;
+      }
+    }
+
+    function renderLog() {
+      const tbody = byId("log-body");
+      if (historyRows.length === 0) {
+        tbody.replaceChildren(
+          el("tr", {}, el("td", { colspan: "4", class: "empty" }, "No queries run yet in this tab."))
+        );
+        return;
+      }
+      tbody.replaceChildren(
+        ...historyRows.map((row) =>
+          el(
+            "tr",
+            {},
+            el("td", {}, row.time),
+            el("td", {}, el("code", {}, row.url)),
+            el("td", {}, el("span", { class: `badge ${row.badgeClass}` }, row.statusLabel)),
+            el("td", { class: "n" }, row.displayValue)
+          )
+        )
+      );
+    }
+
+    document.querySelectorAll(".query-form").forEach((form) => {
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const params = new URLSearchParams(new FormData(form));
+        const qs = params.toString();
+        const url = form.dataset.path + (qs ? `?${qs}` : "");
+
+        setResult({
+          state: "",
+          badge: "Querying…",
+          badgeClass: "badge-neutral",
+          value: "…",
+          redacted: false,
+          msg: "Checking privacy guards and counting matching patients.",
+          url,
+        });
+
+        try {
+          const { ok, status, body } = await fetchJson(url);
+          const time = new Date().toLocaleTimeString();
+
+          if (ok && body) {
+            setResult({
+              state: "ok",
+              badge: "200 Allowed",
+              badgeClass: "badge-ok",
+              value: fmt(body.patients),
+              redacted: false,
+              msg: "patients match this query (count meets privacy threshold).",
+              url,
+            });
+            historyRows.unshift({
+              time,
+              url,
+              statusLabel: "200 OK",
+              badgeClass: "badge-ok",
+              displayValue: fmt(body.patients),
+            });
+          } else if (status === 403) {
+            const detail = body?.detail || "refused to protect patient privacy";
+            setResult({
+              state: "refused",
+              badge: "403 Refused",
+              badgeClass: "badge-danger",
+              value: "000",
+              redacted: true,
+              msg: `Count withheld: ${detail}.`,
+              url,
+            });
+            historyRows.unshift({
+              time,
+              url,
+              statusLabel: "403 Refused",
+              badgeClass: "badge-danger",
+              displayValue: "Withheld",
+            });
+          } else {
+            setResult({
+              state: "refused",
+              badge: `${status} Invalid`,
+              badgeClass: "badge-amber",
+              value: "–",
+              redacted: false,
+              msg: "Please fill every field with a valid code or numeric value.",
+              url,
+            });
+            historyRows.unshift({
+              time,
+              url,
+              statusLabel: `${status} Error`,
+              badgeClass: "badge-amber",
+              displayValue: "–",
+            });
+          }
+          renderLog();
+        } catch {
+          setResult({
+            state: "refused",
+            badge: "Offline",
+            badgeClass: "badge-danger",
+            value: "–",
+            redacted: false,
+            msg: "The API server did not respond. Check that uvicorn is running.",
+            url,
+          });
+        }
+      });
+    });
+
+    byId("clear-log").addEventListener("click", () => {
+      historyRows.length = 0;
+      renderLog();
+    });
+  </script>
+</body>
+</html>

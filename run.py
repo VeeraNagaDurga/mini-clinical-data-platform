@@ -5,6 +5,7 @@ import duckdb
 import crosscheck
 import pipeline
 import privacy
+import quality
 
 def run(folder, out="output"):
     Path(out).mkdir(exist_ok=True)
@@ -25,12 +26,13 @@ def run(folder, out="output"):
                 print(f"   blank values kept in {table}.{col}: {blanks}")
     for row in con.execute("SELECT file, rule, action, count(*) FROM audit GROUP BY ALL ORDER BY ALL").fetchall():
         print("  ", *row)
+    quality.save(con, read, Path(out) / "quality.json")
     con.execute(f"COPY audit TO '{Path(out) / 'audit.csv'}' (HEADER)")
     first, second = pipeline.research_answer(con), crosscheck.answer(folder)
     shifted = privacy.build(con, Path(out) / "research.duckdb", privacy.load_key())
     con.close()
     if not first == second == shifted:
-        raise SystemExit(f"FAILED: the calculations disagree: sql={first}, python={second}, private={shifted}")
+        raise SystemExit("FAILED: the calculations disagree")
     print("Privacy check: answer unchanged after new IDs and date shifting")
     # Counts under 10 are never shown.
     print("Research answer:", first if first >= 10 else "suppressed (under 10)")

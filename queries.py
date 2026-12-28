@@ -69,3 +69,23 @@ class CountService:
 
     def research(self):
         return self.release(RESEARCH)
+
+    def funnel(self):
+        """How the research answer is reached. Each step must pass the same privacy guards."""
+        met = "SELECT pid FROM medications WHERE generic LIKE '%metformin%'"
+        diabetes = "SELECT DISTINCT pid FROM conditions WHERE code = '44054006'"
+        adult = f"""SELECT m.pid FROM (SELECT pid, min(start_date) AS d FROM medications
+                    WHERE generic LIKE '%metformin%' GROUP BY pid) m
+                    JOIN patients p USING (pid) WHERE m.d >= p.adult_on AND m.pid IN ({diabetes})"""
+        steps = [("Have type 2 diabetes", diabetes),
+                 ("Also took metformin", f"{diabetes} AND pid IN ({met})"),
+                 ("Were 18 or over at first metformin", adult),
+                 ("Had HbA1c above 5.7% later", RESEARCH)]
+        counts = [None] * len(steps)
+        # Release the research answer first so that an earlier step can never block it.
+        for i in [3, 0, 1, 2]:
+            try:
+                counts[i] = self.release(steps[i][1])
+            except Refused:
+                pass
+        return [{"step": name, "patients": n} for (name, _), n in zip(steps, counts)]
